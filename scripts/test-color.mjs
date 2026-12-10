@@ -1,0 +1,69 @@
+// Pure-Node test + benchmark for src/detect/color.ts (Node 22.13+/24: uses module.stripTypeScriptTypes).
+import { stripTypeScriptTypes } from 'node:module';
+// Run: node scripts/test-color.mjs
+import { readFileSync, writeFileSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const out = mkdtempSync(join(tmpdir(), 'qd-color-'));
+mkdirSync(join(out, 'detect'));
+const tr = (f, o) => writeFileSync(o, stripTypeScriptTypes(readFileSync(join(root, f), 'utf8'), { mode: 'strip' })
+  .replace(/from '\.\.\/types'/g, "from '../types.mjs'"));
+tr('src/types.ts', join(out, 'types.mjs'));
+tr('src/detect/color.ts', join(out, 'detect/color.mjs'));
+const { findBlobs, autoDetect, sampleColor, rgbToHsv, ColorTracker } = await import(pathToFileURL(join(out, 'detect/color.mjs')));
+
+const W = 320, H = 240;
+function frame(ducks, t = 0) {
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let i = 0; i < W * H; i++) { data[i * 4] = 40; data[i * 4 + 1] = 60; data[i * 4 + 2] = 90; data[i * 4 + 3] = 255; }
+  for (const [cx, cy, r] of ducks) for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) {
+    if ((x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
+    const i = (y * W + x) * 4; data[i] = 255; data[i + 1] = 210; data[i + 2] = 30;
+  }
+  // salt noise
+  for (let k = 0; k < 150; k++) { const i = ((Math.random() * W * H) | 0) * 4; data[i] = 255; data[i + 1] = 210; data[i + 2] = 30; }
+  return { canvas: null, ctx: null, image: { data, width: W, height: H }, width: W, height: H, t };
+}
+let fails = 0;
+const ok = (c, m) => { if (!c) { fails++; console.error('FAIL', m); } else console.log('ok  ', m); };
+
+const tol = { h: 14, sMin: 0.45, vMin: 0.35 };
+const yellow = rgbToHsv(255, 210, 30);
+ok(Math.abs(yellow.h - 49) < 2, 'rgbToHsv yellow hue ~49');
+let f = frame([[60, 120, 12], [160, 120, 10], [260, 120, 14]]);
+let b = findBlobs(f, yellow, tol);
+ok(b.length === 3, '3 blobs found despite salt noise (got ' + b.length + ')');
+ok(b[0].area >= b[1].area && b[1].area >= b[2].area, 'sorted by area desc');
+const a = autoDetect(f);
+ok(a.blobs.length === 3 && a.blobs[0].center.x < a.blobs[2].center.x, 'autoDetect 3 blobs left->right');
+const sc = sampleColor(f, { x: 160 / W, y: 120 / H });
+ok(Math.abs(sc.h - 49) < 3 && sc.s > 0.8, 'sampleColor');
+
+// Tracker: still, then move duck 1, then hold, then return
+const cal = { deviceKey: 'x', tolerance: tol, ducks: a.blobs.map((bl, i) => ({ id: i, color: yellow, center: bl.center, box: bl.box, baseArea: bl.area })) };
+const tk = new ColorTracker(cal);
+let t = 0, fired = [];
+const step = (d) => { t += 66; for (const tr of tk.update(frame(d, t), 0.5)) fired.push(tr); };
+for (let i = 0; i < 10; i++) step([[60, 120, 12], [160, 120, 10], [260, 120, 14]]);
+ok(fired.length === 0, 'no triggers while still (' + fired.length + ')');
+for (let i = 1; i <= 6; i++) step([[60, 120, 12], [160 + i * 4, 120, 10], [260, 120, 14]]);
+for (let i = 0; i < 10; i++) step([[60, 120, 12], [184, 120, 10], [260, 120, 14]]);
+ok(fired.length === 1 && fired[0].duckId === 1 && fired[0].kind === 'move', 'one move trigger on duck 1 (' + JSON.stringify(fired.map(x => [x.duckId, x.kind])) + ')');
+for (let i = 0; i < 12; i++) step([[60, 120, 12], [160, 120, 10], [260, 120, 14]]);
+fired = [];
+for (let i = 0; i < 5; i++) step([[60, 120, 12], [260, 120, 14]]);
+step([[60, 120, 12], [160, 120, 10], [260, 120, 14]]);
+ok(fired.length === 1 && fired[0].duckId === 1, 'lift (disappear/reappear) triggers once');
+
+// Benchmark
+const fr = frame([[60, 120, 12], [160, 120, 10], [260, 120, 14], [100, 40, 9]]);
+for (let i = 0; i < 50; i++) findBlobs(fr, yellow, tol);
+const N = 500, t0 = performance.now();
+for (let i = 0; i < N; i++) findBlobs(fr, yellow, tol);
+console.log('findBlobs 320x240: ' + ((performance.now() - t0) / N).toFixed(2) + ' ms/frame');
+const t1 = performance.now(); for (let i = 0; i < 100; i++) autoDetect(fr);
+console.log('autoDetect: ' + ((performance.now() - t1) / 100).toFixed(2) + ' ms');
+process.exit(fails ? 1 : 0);
