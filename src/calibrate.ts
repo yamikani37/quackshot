@@ -1,5 +1,6 @@
-// Calibration screen: find the ducks (auto-detect or tap), outline and number them.
+// Calibration screen: find the ducks (wiggle, auto-detect or tap), outline and number them.
 import type { Camera } from './camera';
+import { WiggleFinder } from './detect/wiggle';
 import { saveCalibration } from './storage';
 import type { Blob, Calibration, DetectionFrame, Duck, HSV, NPoint } from './types';
 
@@ -10,6 +11,7 @@ interface Deps {
 }
 
 const MAX_DUCKS = 8;
+const WIGGLE_MS = 2000;
 const DEFAULT_TOL: Calibration['tolerance'] = { h: 18, sMin: 0.35, vMin: 0.35 };
 
 const dist = (a: NPoint, b: NPoint) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -32,6 +34,7 @@ export function mountCalibration(
     <p class="qd-sub" data-hint></p>
     <div class="qd-stage-wrap"><canvas class="qd-overlay" aria-label="Camera view: tap a duck to add or remove it"></canvas></div>
     <div class="qd-row">
+      <button class="qd-btn qd-btn-primary" data-wiggle>Wiggle to add</button>
       <button class="qd-btn qd-btn-ghost" data-auto>Auto-detect</button>
       <button class="qd-btn qd-btn-ghost" data-clear>Clear</button>
       <button class="qd-btn qd-btn-primary" data-done>Done</button>
@@ -53,12 +56,19 @@ export function mountCalibration(
   const setHint = () => {
     doneBtn.disabled = ducks.length === 0;
     hint.textContent = ducks.length === 0
-      ? 'Tap "Auto-detect" for yellow ducks, or tap any brightly coloured object.'
-      : `${ducks.length} duck${ducks.length > 1 ? 's' : ''} found. Tap a duck to add it, tap an outline to remove it.`;
+      ? 'Press "Wiggle to add", then shake one colourful object. Or tap it on the picture.'
+      : `${ducks.length} duck${ducks.length > 1 ? 's' : ''} found. Wiggle the next one, or press Done. Tap an outline to remove it.`;
   };
   setHint();
 
   const freeId = () => { for (let i = 0; i < MAX_DUCKS; i++) if (!ducks.some((d) => d.id === i)) return i; return -1; };
+
+  // Any colourful object works: relax the saturation/brightness floors so
+  // pastel or dimly lit objects still form a blob (never below 0.15).
+  function relaxFor(color: HSV) {
+    tolerance.sMin = Math.min(tolerance.sMin, Math.max(0.15, color.s * 0.55));
+    tolerance.vMin = Math.min(tolerance.vMin, Math.max(0.15, color.v * 0.5));
+  }
 
   // ---- Actions ----
   function addAt(p: NPoint) {
@@ -72,10 +82,7 @@ export function mountCalibration(
       hint.textContent = 'That looks white, grey or dark. Pick something brightly coloured.';
       return;
     }
-    // Any colourful object works: relax the saturation/brightness floors so
-    // pastel or dimly lit objects still form a blob (never below 0.15).
-    tolerance.sMin = Math.min(tolerance.sMin, Math.max(0.15, color.s * 0.55));
-    tolerance.vMin = Math.min(tolerance.vMin, Math.max(0.15, color.v * 0.5));
+    relaxFor(color);
     const blob = nearest(deps.findBlobs(frame, color, tolerance), p);
     if (!blob) { hint.textContent = 'That doesn\'t look like one object. Tap the middle of a ball, duck or toy.'; return; }
     ducks.push({ id, color, center: blob.center, box: blob.box, baseArea: blob.area });
@@ -90,7 +97,39 @@ export function mountCalibration(
     return true;
   }
 
+  // ---- Wiggle to add: shake one object for 2 s, keep the colourful thing that moved ----
+  const wiggleBtn = el.querySelector<HTMLButtonElement>('[data-wiggle]')!;
+  const finder = new WiggleFinder();
+  let wiggleStart = 0, lastWiggleGrab = 0;
+  const buttons = () => [...el.querySelectorAll<HTMLButtonElement>('button')];
+
+  wiggleBtn.addEventListener('click', () => {
+    if (wiggleStart) return;
+    if (freeId() < 0) { hint.textContent = 'That\'s 8 ducks, the most there can be.'; return; }
+    finder.reset();
+    wiggleStart = performance.now();
+    buttons().forEach((b) => (b.disabled = true));
+    hint.textContent = 'Wiggle one object now!';
+  });
+
+  function finishWiggle() {
+    wiggleStart = 0;
+    buttons().forEach((b) => (b.disabled = false));
+    const r = finder.result(ducks.map((d) => d.box));
+    const id = freeId();
+    if (!r || id < 0) {
+      setHint();
+      hint.textContent = 'Didn\'t catch that. Keep one colourful object in view and shake it, not just your hand.';
+      return;
+    }
+    relaxFor(r.color);
+    ducks.push({ id, color: r.color, center: r.blob.center, box: r.blob.box, baseArea: r.blob.area });
+    setHint();
+    hint.textContent = `Got it: duck ${id + 1}! Wiggle the next one, or press Done.`;
+  }
+
   overlay.addEventListener('pointerdown', (e) => {
+    if (wiggleStart) return;
     const r = overlay.getBoundingClientRect();
     const p = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
     if (!removeAt(p)) addAt(p);
@@ -117,7 +156,14 @@ export function mountCalibration(
     if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
       overlay.width = Math.round(w * dpr); overlay.height = Math.round(h * dpr);
     }
-    if (now - lastTrack > 100 && ducks.length) {
+    if (wiggleStart) {
+      if (now - lastWiggleGrab > 60) { // ~15 fps is plenty to see motion
+        lastWiggleGrab = now;
+        const frame = camera.grabFrame();
+        if (frame) finder.add(frame);
+      }
+      if (now - wiggleStart >= WIGGLE_MS) finishWiggle();
+    } else if (now - lastTrack > 100 && ducks.length) {
       lastTrack = now;
       const frame = camera.grabFrame();
       if (frame) for (const d of ducks) {
@@ -146,6 +192,18 @@ export function mountCalibration(
       ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
       ctx.fillStyle = '#0b1a3a';
       ctx.fillText(String(d.id + 1), x, y + 1);
+    }
+    if (wiggleStart) {
+      // Progress along the bottom, plus a glow that grows with how much moved.
+      const p = Math.min(1, (now - wiggleStart) / WIGGLE_MS);
+      const glow = Math.min(1, finder.motion * 12);
+      ctx.fillStyle = 'rgba(11,26,58,0.55)';
+      ctx.fillRect(0, h - 14, w, 14);
+      ctx.fillStyle = '#ffd23f';
+      ctx.fillRect(0, h - 14, w * p, 14);
+      ctx.strokeStyle = `rgba(255,210,63,${0.25 + 0.75 * glow})`;
+      ctx.lineWidth = 4 + 8 * glow;
+      ctx.strokeRect(0, 0, w, h);
     }
   };
   raf = requestAnimationFrame(loop);
