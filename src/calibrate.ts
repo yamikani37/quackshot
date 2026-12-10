@@ -65,7 +65,7 @@ export function mountCalibration(
 
   // Same-coloured things that aren't ducks (a yellow painting): outlines must
   // never jump onto them, and the tracker gets the list at Done.
-  let ignore: NPoint[] = [];
+  let ignore: NPoint[] = existing?.ignore ? [...existing.ignore] : [];
   const IGNORE_R = 0.035;
   const nearIgnore = (p: NPoint) => ignore.some((q) => Math.abs(q.x - p.x) < IGNORE_R && Math.abs(q.y - p.y) < IGNORE_R);
   function snapshotIgnore() {
