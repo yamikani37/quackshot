@@ -1,0 +1,151 @@
+// Calibration screen: find the ducks (auto-detect or tap), outline and number them.
+import type { Camera } from './camera';
+import { saveCalibration } from './storage';
+import type { Blob, Calibration, DetectionFrame, Duck, HSV, NPoint } from './types';
+
+interface Deps {
+  autoDetect: (f: DetectionFrame) => { color: HSV; blobs: Blob[] };
+  sampleColor: (f: DetectionFrame, p: NPoint) => HSV;
+  findBlobs: (f: DetectionFrame, target: HSV, tol: Calibration['tolerance']) => Blob[];
+}
+
+const MAX_DUCKS = 8;
+const DEFAULT_TOL: Calibration['tolerance'] = { h: 18, sMin: 0.35, vMin: 0.35 };
+
+const dist = (a: NPoint, b: NPoint) => Math.hypot(a.x - b.x, a.y - b.y);
+const inside = (p: NPoint, b: Duck['box'], pad = 0.02) =>
+  p.x >= b.x - pad && p.x <= b.x + b.w + pad && p.y >= b.y - pad && p.y <= b.y + b.h + pad;
+const nearest = (blobs: Blob[], p: NPoint): Blob | null =>
+  blobs.reduce<Blob | null>((best, b) => (!best || dist(b.center, p) < dist(best.center, p) ? b : best), null);
+
+export function mountCalibration(
+  root: HTMLElement, camera: Camera, deps: Deps, existing: Calibration | null,
+): Promise<Calibration> {
+  const tolerance = existing?.tolerance ?? DEFAULT_TOL;
+  let ducks: Duck[] = existing ? existing.ducks.map((d) => ({ ...d })) : [];
+
+  // ---- DOM ----
+  const el = document.createElement('div');
+  el.className = 'qd-screen qd-calib';
+  el.innerHTML = `
+    <h2 class="qd-h2">Find your ducks</h2>
+    <p class="qd-sub" data-hint></p>
+    <div class="qd-stage-wrap"><canvas class="qd-overlay" aria-label="Camera view: tap a duck to add or remove it"></canvas></div>
+    <div class="qd-row">
+      <button class="qd-btn qd-btn-ghost" data-auto>Auto-detect</button>
+      <button class="qd-btn qd-btn-ghost" data-clear>Clear</button>
+      <button class="qd-btn qd-btn-primary" data-done>Done</button>
+    </div>`;
+  root.appendChild(el);
+
+  const wrap = el.querySelector<HTMLElement>('.qd-stage-wrap')!;
+  const overlay = el.querySelector<HTMLCanvasElement>('canvas')!;
+  const hint = el.querySelector<HTMLElement>('[data-hint]')!;
+  const doneBtn = el.querySelector<HTMLButtonElement>('[data-done]')!;
+  const ctx = overlay.getContext('2d')!;
+
+  // Preview: mirror with CSS only for mirrored cameras. object-fit fill keeps
+  // video and overlay coordinates identical (0..1 across the box).
+  const video = camera.video;
+  video.className = 'qd-video' + (camera.mirrored ? ' qd-mirrored' : '');
+  wrap.insertBefore(video, overlay);
+
+  const setHint = () => {
+    doneBtn.disabled = ducks.length === 0;
+    hint.textContent = ducks.length === 0
+      ? 'Tap "Auto-detect", or tap each duck on the picture.'
+      : `${ducks.length} duck${ducks.length > 1 ? 's' : ''} found. Tap a duck to add it, tap an outline to remove it.`;
+  };
+  setHint();
+
+  const freeId = () => { for (let i = 0; i < MAX_DUCKS; i++) if (!ducks.some((d) => d.id === i)) return i; return -1; };
+
+  // ---- Actions ----
+  function addAt(p: NPoint) {
+    const frame = camera.grabFrame();
+    const id = freeId();
+    if (!frame || id < 0) return;
+    const color = deps.sampleColor(frame, p);
+    const blob = nearest(deps.findBlobs(frame, color, tolerance), p);
+    if (!blob) { hint.textContent = 'Could not see a solid colour there. Try the middle of the duck.'; return; }
+    ducks.push({ id, color, center: blob.center, box: blob.box, baseArea: blob.area });
+    setHint();
+  }
+
+  function removeAt(p: NPoint): boolean {
+    const hit = ducks.find((d) => inside(p, d.box));
+    if (!hit) return false;
+    ducks = ducks.filter((d) => d !== hit);
+    setHint();
+    return true;
+  }
+
+  overlay.addEventListener('pointerdown', (e) => {
+    const r = overlay.getBoundingClientRect();
+    const p = { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height };
+    if (!removeAt(p)) addAt(p);
+  });
+
+  el.querySelector('[data-auto]')!.addEventListener('click', () => {
+    const frame = camera.grabFrame();
+    if (!frame) return;
+    const { color, blobs } = deps.autoDetect(frame);
+    // Biggest blobs win; number them left to right so ids read naturally.
+    const picked = [...blobs].sort((a, b) => b.area - a.area).slice(0, MAX_DUCKS).sort((a, b) => a.center.x - b.center.x);
+    ducks = picked.map((b, i) => ({ id: i, color, center: b.center, box: b.box, baseArea: b.area }));
+    if (!ducks.length) hint.textContent = 'No ducks found. Try better light, or tap each duck.';
+    else setHint();
+  });
+  el.querySelector('[data-clear]')!.addEventListener('click', () => { ducks = []; setHint(); });
+
+  // ---- Live outline loop (blob search throttled to ~10 Hz) ----
+  let raf = 0;
+  let lastTrack = 0;
+  const loop = (now: number) => {
+    raf = requestAnimationFrame(loop);
+    const w = wrap.clientWidth, h = wrap.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
+      overlay.width = Math.round(w * dpr); overlay.height = Math.round(h * dpr);
+    }
+    if (now - lastTrack > 100 && ducks.length) {
+      lastTrack = now;
+      const frame = camera.grabFrame();
+      if (frame) for (const d of ducks) {
+        const b = nearest(deps.findBlobs(frame, d.color, tolerance), d.center);
+        if (b && dist(b.center, d.center) < 0.2) { d.center = b.center; d.box = b.box; }
+      }
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 3;
+    ctx.font = 'bold 18px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const d of ducks) {
+      const x = d.box.x * w, y = d.box.y * h, bw = d.box.w * w, bh = d.box.h * h;
+      ctx.strokeStyle = '#ffd23f';
+      ctx.strokeRect(x, y, bw, bh);
+      ctx.fillStyle = '#ffd23f';
+      ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0b1a3a';
+      ctx.fillText(String(d.id + 1), x, y + 1);
+    }
+  };
+  raf = requestAnimationFrame(loop);
+
+  return new Promise<Calibration>((resolve) => {
+    doneBtn.addEventListener('click', () => {
+      if (!ducks.length) return;
+      cancelAnimationFrame(raf);
+      const calib: Calibration = {
+        deviceKey: camera.deviceKey,
+        ducks: [...ducks].sort((a, b) => a.id - b.id),
+        tolerance,
+      };
+      saveCalibration(calib);
+      video.remove(); // camera keeps running; only the DOM goes
+      el.remove();
+      resolve(calib);
+    });
+  });
+}

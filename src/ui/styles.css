@@ -1,0 +1,100 @@
+/* Quack Duck UI. System fonts only (no downloads). */
+:root {
+  --bg-top: #0b1a3a; --bg-bottom: #1c3d7a;
+  --ink: #f4f1e8; --duck: #ffd23f; --beak: #ff8a1f; --laser: #ff2d3d;
+  --glass: rgba(11, 26, 58, 0.78);
+  --font: "Baloo 2", "Arial Rounded MT Bold", system-ui, sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; color: var(--ink); font-family: var(--font);
+  background: linear-gradient(var(--bg-top), var(--bg-bottom)) fixed;
+  -webkit-tap-highlight-color: transparent;
+}
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+:focus-visible { outline: 3px solid var(--duck); outline-offset: 3px; }
+[hidden] { display: none !important; }
+
+/* ---- Full-screen screens ---- */
+.qd-screen {
+  position: fixed; inset: 0; z-index: 10; overflow-y: auto;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right))
+           max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: linear-gradient(var(--bg-top), var(--bg-bottom));
+}
+.qd-title { margin: 0; font-size: clamp(3rem, 12vw, 6rem); line-height: 1; color: var(--duck);
+  text-shadow: 0 4px 0 var(--beak); transform: rotate(-2deg); }
+.qd-h2 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.4rem); color: var(--duck); }
+.qd-sub { margin: 0; max-width: 34rem; font-size: clamp(1rem, 3vw, 1.25rem); line-height: 1.4; }
+.qd-fine, .qd-label { font-size: 0.85rem; opacity: 0.75; margin: 0; }
+.qd-logo { width: 96px; height: 96px; }
+.qd-duckie { display: block; width: 100%; height: 100%; background: var(--duck); border-radius: 50% 50% 46% 46%;
+  position: relative; box-shadow: inset -10px -8px 0 rgba(0,0,0,.12); }
+.qd-duckie::after { content: ""; position: absolute; left: -14%; top: 40%; width: 34%; height: 20%;
+  background: var(--beak); border-radius: 999px; }
+.qd-error { background: linear-gradient(var(--bg-top), #2a1840); }
+
+/* ---- Buttons and controls (44px minimum touch targets) ---- */
+.qd-btn, .qd-chip, .qd-select {
+  font: inherit; min-height: 44px; min-width: 44px; cursor: pointer; border-radius: 999px;
+  border: 3px solid var(--ink); color: var(--ink); background: transparent; padding: 6px 20px;
+}
+.qd-btn { font-size: 1.15rem; font-weight: 700; transition: transform .12s ease; }
+.qd-btn:active:not(:disabled) { transform: translateY(2px) scale(.98); }
+.qd-btn-primary { background: var(--duck); border-color: var(--duck); color: var(--bg-top); box-shadow: 0 5px 0 var(--beak); }
+.qd-btn-primary:active:not(:disabled) { box-shadow: 0 2px 0 var(--beak); }
+.qd-btn-ghost { background: rgba(244,241,232,.08); }
+.qd-btn-big { font-size: 1.5rem; padding: 10px 36px; }
+.qd-btn:disabled { opacity: .45; cursor: not-allowed; }
+.qd-select { appearance: auto; background: var(--bg-top); max-width: 100%; }
+.qd-select-sm { padding: 4px 10px; font-size: .95rem; }
+.qd-field { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; flex: 1 1 200px; max-width: 360px; }
+.qd-field .qd-select { width: 100%; }
+.qd-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: center; }
+
+/* ---- Camera preview ---- */
+.qd-stage-wrap { position: relative; width: min(92vw, 640px, calc((100vh - 280px) * 4 / 3)); aspect-ratio: 4 / 3;
+  border: 4px solid var(--ink); border-radius: 20px; overflow: hidden; background: #000; }
+.qd-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.qd-mirrored { transform: scaleX(-1); }
+.qd-overlay { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; cursor: crosshair; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .qd-stage-wrap { width: min(60vw, calc((100vh - 150px) * 4 / 3)); }
+  .qd-screen { gap: 8px; }
+}
+
+/* ---- HUD ---- */
+.qd-hud { position: fixed; z-index: 5; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right)); pointer-events: none; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.qd-hud > * { pointer-events: auto; }
+.qd-hud-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 10px; background: var(--glass); border-radius: 999px; }
+.qd-score { font-size: 1.3rem; padding: 0 8px; }
+.qd-score b { color: var(--duck); font-size: 1.6rem; }
+.qd-chip { font-size: .95rem; padding: 4px 14px; background: rgba(244,241,232,.08); }
+.qd-chip[aria-pressed="true"] { border-color: var(--laser); }
+.qd-panel { display: flex; flex-direction: column; gap: 6px; padding: 14px; background: var(--glass); border-radius: 20px; width: min(320px, 92vw); }
+.qd-check, .qd-slider { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.qd-slider { flex-direction: column; align-items: stretch; gap: 2px; min-height: 0; }
+.qd-check input { width: 22px; height: 22px; accent-color: var(--duck); }
+.qd-slider input { width: 100%; min-height: 32px; accent-color: var(--duck); }
+
+/* ---- Debug overlay ---- */
+.qd-debug { position: fixed; z-index: 20; left: max(8px, env(safe-area-inset-left)); bottom: 40px; width: 260px; padding: 8px;
+  background: rgba(0,0,0,.8); border-radius: 12px; font: 12px/1.4 ui-monospace, monospace; }
+.qd-debug-cv { width: 100%; border-radius: 6px; display: block; }
+.qd-debug-text { margin: 4px 0; }
+.qd-bar { position: relative; display: flex; align-items: center; gap: 6px; height: 14px; margin: 2px 0; }
+.qd-bar span { width: 24px; }
+.qd-bar i { display: block; height: 8px; background: #9ad1ff; border-radius: 4px; max-width: calc(100% - 30px); }
+.qd-bar i.hot { background: var(--laser); }
+.qd-bar u { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ink); margin-left: 30px; }
+.qd-debug-mic { height: 8px; background: #222; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+.qd-debug-mic div { height: 100%; width: 0; background: #9be7b0; }
+.qd-debug-hot { position: fixed; z-index: 21; left: 0; bottom: 0; width: 24px; height: 24px; opacity: .06; border: 0; background: var(--ink); cursor: pointer; }
+.qd-debug-hot:hover, .qd-debug-hot:focus-visible { opacity: .4; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+  .qd-title { transform: none; }
+}
