@@ -77,7 +77,7 @@ export function mountCalibration(
     tolerance.sMin = Math.min(tolerance.sMin, Math.max(0.15, color.s * 0.55));
     tolerance.vMin = Math.min(tolerance.vMin, Math.max(0.15, color.v * 0.5));
     const blob = nearest(deps.findBlobs(frame, color, tolerance), p);
-    if (!blob) { hint.textContent = 'Could not see a solid colour there. Try the middle of the duck.'; return; }
+    if (!blob) { hint.textContent = 'That doesn\'t look like one object. Tap the middle of a ball, duck or toy.'; return; }
     ducks.push({ id, color, center: blob.center, box: blob.box, baseArea: blob.area });
     setHint();
   }

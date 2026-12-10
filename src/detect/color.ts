@@ -117,7 +117,11 @@ function open(src: Uint8Array, tmp: Uint8Array, w: number, h: number): void {
 /* Blobs                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Find colour blobs matching `target` within `tol`. Sorted by area desc, max 12. */
+const MIN_FILL = 0.35;        // blobs sparser than this are texture, not objects
+const MAX_ASPECT = 3.5;       // longer and thinner than this: an edge or stripe
+const MAX_AREA_FRAC = 0.15;   // bigger than 15% of the frame: a wall, not a duck
+
+/** Find object-like colour blobs matching `target` within `tol`. Sorted by area desc, max 12. */
 export function findBlobs(frame: DetectionFrame, target: HSV, tol: Calibration['tolerance']): Blob[] {
   const w = frame.width, h = frame.height, n = w * h;
   ensureScratch(n);
@@ -145,6 +149,16 @@ export function findBlobs(frame: DetectionFrame, target: HSV, tol: Calibration['
       if (y < h - 1 && m[i + w]) { m[i + w] = 0; stack[sp++] = i + w; }
     }
     if (area < minArea) continue;
+    // Shape check: a real object (duck, ball, toy) is a solid, compact patch.
+    // Textured backgrounds (a painting, curtains, wood grain) that happen to
+    // share the colour form sparse, stringy or huge regions instead.
+    //   fill   = pixels / bounding-box pixels: a disc is ~0.79, a duck ~0.6,
+    //            scattered streaks are well under 0.35
+    //   aspect = long side / short side of the box: rods and edges > 3.5
+    const bw = maxX - minX + 1, bh = maxY - minY + 1;
+    const fill = area / (bw * bh);
+    const aspect = bw > bh ? bw / bh : bh / bw;
+    if (fill < MIN_FILL || aspect > MAX_ASPECT || area > n * MAX_AREA_FRAC) continue;
     out.push({
       center: { x: (sx / area + 0.5) / w, y: (sy / area + 0.5) / h },
       box: { x: minX / w, y: minY / h, w: (maxX - minX + 1) / w, h: (maxY - minY + 1) / h },
@@ -201,7 +215,12 @@ export function autoDetect(frame: DetectionFrame): { color: HSV; blobs: Blob[] }
   let best: { hue: number; blobs: Blob[]; score: number; tie: number } | null = null;
   for (const hue of AUTO_HUES) {
     const blobs = findBlobs(frame, { h: hue, s: 0.8, v: 0.8 }, AUTO_TOL);
-    const sized = blobs.filter(b => b.area <= n * 0.06);
+    // Duck-sized, and not cut off by the frame edge: things touching the edge
+    // are usually background or only half in view.
+    const edge = 0.01;
+    const sized = blobs.filter(b => b.area <= n * 0.06
+      && b.box.x > edge && b.box.y > edge
+      && b.box.x + b.box.w < 1 - edge && b.box.y + b.box.h < 1 - edge);
     const score = sized.length;
     const tie = sized.reduce((a, b) => a + b.area, 0);
     if (!best || score > best.score || (score === best.score && tie > best.tie)) {

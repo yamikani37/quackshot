@@ -72,6 +72,30 @@ for (let i = 1; i <= 6; i++) step([[60, 120, 12], [160 + i * 4, 215, 10], [260, 
 for (let i = 0; i < 6; i++) step([[60, 120, 12], [184, 215, 10], [260, 120, 14]]);
 ok(fired.length === 1 && fired[0].duckId === 1, 'nudge after return fires once (' + fired.length + ')');
 
+// A streaky yellow "painting" on the left edge (like a sunburst artwork) plus
+// one ball: only the ball is an object. Rays are 3px wide so they survive the
+// noise filter, as real brush strokes do.
+{
+  const pf = frame([[200, 150, 11]], 0);
+  const d = pf.image.data;
+  for (let k = 0; k < 24; k++) {
+    const ang = (k / 24) * Math.PI * 2;
+    for (let r = 4; r < 70; r++) {
+      const cx = 45 + Math.cos(ang) * r, cy = 90 + Math.sin(ang) * r * 1.4;
+      for (let o = -1; o <= 1; o++) {
+        const x = Math.round(cx - Math.sin(ang) * o), y = Math.round(cy + Math.cos(ang) * o);
+        if (x < 0 || x >= W || y < 0 || y >= H) continue;
+        const i = (y * W + x) * 4; d[i] = 235; d[i + 1] = 200; d[i + 2] = 40;
+      }
+    }
+  }
+  const pa = autoDetect(pf);
+  ok(pa.blobs.length === 1 && Math.abs(pa.blobs[0].center.x - 200 / W) < 0.03,
+    'auto-detect ignores a streaky painting, finds the ball (' + pa.blobs.map(b => (b.center.x * W).toFixed(0)).join(',') + ')');
+  const tapped = findBlobs(pf, rgbToHsv(235, 200, 40), { h: 18, sMin: 0.3, vMin: 0.3 });
+  ok(tapped.every(b => b.center.x > 0.5), 'tapping the painting colour still yields no painting blobs (' + tapped.length + ')');
+}
+
 // Benchmark
 const fr = frame([[60, 120, 12], [160, 120, 10], [260, 120, 14], [100, 40, 9]]);
 for (let i = 0; i < 50; i++) findBlobs(fr, yellow, tol);
