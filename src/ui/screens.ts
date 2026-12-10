@@ -141,12 +141,13 @@ const MODES: { id: GameModeId; label: string }[] = [
 
 export function mountHud(
   root: HTMLElement,
-  opts: { settings: Settings; onChange: (s: Settings) => void; onRecalibrate: () => void },
+  opts: { settings: Settings; onChange: (s: Settings) => void; onRecalibrate: () => void; onPause: () => void },
 ): { setScore(n: number): void; destroy(): void } {
   const s: Settings = { ...opts.settings };
   const el = div('qd-hud', `
     <div class="qd-hud-bar">
       <div class="qd-score" aria-live="polite"><span class="qd-label">Hits</span> <b data-score>0</b></div>
+      <button class="qd-chip" data-pause aria-label="Pause (Space)">Pause</button>
       <button class="qd-chip" data-mute aria-pressed="false"></button>
       <select class="qd-select qd-select-sm" data-mode aria-label="Game mode"></select>
       <button class="qd-chip" data-gear aria-expanded="false" aria-controls="qd-panel">Settings</button>
@@ -186,6 +187,7 @@ export function mountHud(
     gear.setAttribute('aria-expanded', String(!panel.hidden));
   });
   q('[data-recal]').addEventListener('click', () => opts.onRecalibrate());
+  q('[data-pause]').addEventListener('click', () => opts.onPause());
 
   el.querySelectorAll<HTMLInputElement>('input[data-k]').forEach((inp) => {
     const k = inp.dataset.k as keyof Settings;

@@ -10,7 +10,7 @@ import { sfx } from './sfx';
 import { loadCalibration, loadSettings } from './storage';
 import { mountDebug } from './ui/debug';
 import { mountHud, showSetup } from './ui/screens';
-import type { Calibration, DuckTrigger, Settings } from './types';
+import { debugStats, type Calibration, type DuckTrigger, type Settings } from './types';
 
 const app = document.getElementById('app')!;
 app.innerHTML = '<canvas id="stage" aria-label="Quack Duck stage"></canvas><div id="ui"></div>';
@@ -52,6 +52,7 @@ function fire(t: DuckTrigger) {
 }
 
 squeak.onSqueak.on(({ strength, at }) => {
+  if (paused) return;
   const ducks = calibration?.ducks ?? [];
   if (!ducks.length) return;
   // Pair with the duck that moved in the last 2 s, else pick one at random.
@@ -107,6 +108,48 @@ async function applyDetectors(s: Settings) {
   } else squeak.stop();
 }
 
+// ---------- Pause ----------
+// Freezes the scene (and with it the countdown's game clock), stops detection
+// and ignores squeaks. Space / P / Esc toggle it; leaving the tab pauses too.
+let paused = false;
+let pauseEl: HTMLElement | null = null;
+
+function pause() {
+  if (paused || !hud) return;
+  paused = true;
+  stopDetection();
+  scene.stop();
+  pauseEl = document.createElement('div');
+  pauseEl.className = 'qd-screen qd-pause';
+  pauseEl.setAttribute('role', 'dialog');
+  pauseEl.setAttribute('aria-label', 'Paused');
+  pauseEl.innerHTML = `
+    <h2 class="qd-h2">Paused</h2>
+    <div class="qd-row">
+      <button class="qd-btn qd-btn-primary" data-resume>Resume</button>
+      <button class="qd-btn qd-btn-ghost" data-recal>Recalibrate ducks</button>
+    </div>
+    <p class="qd-tip">Press Space to resume</p>`;
+  pauseEl.querySelector('[data-resume]')!.addEventListener('click', resume);
+  pauseEl.querySelector('[data-recal]')!.addEventListener('click', () => { closePause(); scene.start(); void calibrate(); });
+  ui.appendChild(pauseEl);
+  pauseEl.querySelector<HTMLButtonElement>('[data-resume]')!.focus();
+}
+
+function closePause() {
+  paused = false;
+  pauseEl?.remove(); pauseEl = null;
+}
+
+function resume() {
+  if (!paused) return;
+  closePause();
+  scene.start();
+  startDetection();
+}
+
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+
 // ---------- Screens ----------
 let hud: ReturnType<typeof mountHud> | null = null;
 const scoreOff = scene.onScore.on((n) => hud?.setScore(n));
@@ -134,14 +177,22 @@ function play() {
       if (s.useHands !== prev.useHands || s.useMic !== prev.useMic || s.micSensitivity !== prev.micSensitivity) void applyDetectors(s);
     },
     onRecalibrate: () => void calibrate(),
+    onPause: pause,
   });
   void applyDetectors(settings);
   startDetection();
 }
 
-// Keys 1–8 poke a duck: handy for testing without a camera.
+// Space / P / Esc pause and resume. Keys 1–8 poke a duck (testing without a camera).
 addEventListener('keydown', (e) => {
   if (!calibration || (e.target as HTMLElement)?.closest?.('input, select, textarea')) return;
+  if (e.key === ' ' || e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+    if (!hud) return;                 // only during play
+    e.preventDefault();               // Space would also click a focused button
+    if (paused) resume(); else pause();
+    return;
+  }
+  if (paused) return;
   const n = Number(e.key);
   if (n >= 1 && n <= 8 && calibration.ducks.some((d) => d.id === n - 1)) {
     fire({ duckId: n - 1, kind: 'key', at: performance.now(), strength: 1 });
@@ -150,5 +201,10 @@ addEventListener('keydown', (e) => {
 
 // Leaving the page: release camera and mic.
 addEventListener('pagehide', () => { stopDetection(); squeak.stop(); camera.stop(); });
+
+// Dev only: lets us inspect the live game from the browser console.
+if (import.meta.env.DEV) {
+  Object.assign(window, { __qd: { debugStats, scene, camera, get calibration() { return calibration; }, get settings() { return settings; }, get paused() { return paused; } } });
+}
 
 void showSetup(ui, camera, { onReady: () => void calibrate() });

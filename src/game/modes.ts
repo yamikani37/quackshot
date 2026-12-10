@@ -61,7 +61,6 @@ class Countdown implements GameMode {
   private t = 0;
   private n = 3;
   private target = -1;
-  private startMs = 0;
   constructor(private host: ModeHost) {}
 
   enter(): void { this.score = 0; this.host.setScore(0); this.begin(); }
@@ -91,7 +90,7 @@ class Countdown implements GameMode {
         }
         break;
       case 'go':
-        if (performance.now() - this.startMs > 4000) {
+        if (this.t > 4) {               // game time: stops while paused
           this.host.highlight(-1); this.host.shrug();
           this.host.banner('Too slow!');
           this.phase = 'result'; this.t = 0;
@@ -107,7 +106,7 @@ class Countdown implements GameMode {
     this.target = randomTarget(this.host);
     this.host.highlight(this.target);
     this.host.banner('GO!');
-    this.startMs = performance.now();
+    this.t = 0;                       // reaction clock starts at GO
     this.phase = 'go';
   }
 
@@ -116,7 +115,7 @@ class Countdown implements GameMode {
     this.host.highlight(-1);
     this.t = 0; this.phase = 'result';
     if (id === this.target) {
-      const ms = Math.round(performance.now() - this.startMs);
+      const ms = Math.round(this.t * 1000);
       // 100 pts at <=300ms, losing 1 pt per 20ms, never below 10.
       const pts = Math.max(10, Math.min(100, Math.round(100 - (ms - 300) / 20)));
       this.host.shoot(id);

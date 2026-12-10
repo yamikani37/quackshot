@@ -18,7 +18,7 @@
  *      score the rest: movedFrac (share of its box that moved in >= 2 frames)
  *      x vividness x size, and return the best one if it clearly moved.
  */
-import { findBlobs, sampleColor } from './color';
+import { findBlobs } from './color';
 import type { Blob, DetectionFrame, HSV, NRect } from '../types';
 
 const MOVE_T = 22;          // luma change (0..255) that counts as motion
@@ -111,7 +111,8 @@ export class WiggleFinder {
         const movedFrac = total ? moved / total : 0;
         if (movedFrac < MIN_MOVED_FRAC) continue;
 
-        const color = sampleColor(frame, blob.center);
+        const color = blobColor(frame, blob, target.h);
+        if (!color) continue;
         // Skin: orange-ish hue with modest saturation. Hands always move while
         // wiggling, so skin-toned blobs are skipped outright. Vivid oranges
         // (an orange duck, s ~0.85) are far more saturated and still count.
@@ -122,4 +123,39 @@ export class WiggleFinder {
     }
     return winner;
   }
+}
+
+/**
+ * The object's colour, measured over the whole blob rather than one point, so
+ * a shadowed or motion-blurred centre can't record it too dark. Uses every
+ * pixel in the box within ±25° of the candidate hue and reasonably vivid:
+ * hue = circular mean (wrap-safe), s = median, v = 70th percentile (the lit
+ * side, which is what the tracker sees most of the time).
+ */
+function blobColor(frame: DetectionFrame, blob: Blob, hueGuess: number): HSV | null {
+  const w = frame.width, h = frame.height, d = frame.image.data;
+  const x0 = Math.floor(blob.box.x * w), y0 = Math.floor(blob.box.y * h);
+  const x1 = Math.min(w, Math.ceil((blob.box.x + blob.box.w) * w));
+  const y1 = Math.min(h, Math.ceil((blob.box.y + blob.box.h) * h));
+  const ss: number[] = [], vs: number[] = [];
+  let sin = 0, cos = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const i = (y * w + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2];
+    const max = Math.max(r, g, b), c = max - Math.min(r, g, b);
+    if (max < 40 || c < 0.25 * max) continue;
+    let hh: number;
+    if (max === r) hh = 60 * (((g - b) / c + 6) % 6);
+    else if (max === g) hh = 60 * ((b - r) / c + 2);
+    else hh = 60 * ((r - g) / c + 4);
+    let dh = Math.abs(hh - hueGuess) % 360; if (dh > 180) dh = 360 - dh;
+    if (dh > 25) continue;
+    const rad = (hh * Math.PI) / 180;
+    sin += Math.sin(rad); cos += Math.cos(rad);
+    ss.push(c / max); vs.push(max / 255);
+  }
+  if (ss.length < 12) return null;
+  ss.sort((a, b) => a - b); vs.sort((a, b) => a - b);
+  let hue = (Math.atan2(sin, cos) * 180) / Math.PI;
+  if (hue < 0) hue += 360;
+  return { h: hue, s: ss[ss.length >> 1], v: vs[Math.floor(vs.length * 0.7)] };
 }

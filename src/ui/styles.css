@@ -98,3 +98,7 @@ html, body {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .qd-title { transform: none; }
 }
+
+/* Pause */
+.qd-pause { background: rgba(11, 26, 58, .72); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); z-index: 30; }
+.qd-pause .qd-tip { opacity: .7; font-size: .9rem; margin: 0; }
