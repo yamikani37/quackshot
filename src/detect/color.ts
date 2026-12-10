@@ -228,6 +228,8 @@ const EMA = 0.5;                 // centre smoothing (higher = snappier)
 const REST_SLOW = 0.02;          // rest follows centre slowly while armed
 const REST_SETTLE = 0.2;         // ...and fast once a fired duck holds still
 const MISSING_FRAMES = 2;        // frames absent before a return counts as "lifted"
+const LOST_FRAMES = 12;          // ~0.5 s absent: the object left the view; search the whole frame
+const LOST_PENALTY = 10;         // sorts lost-duck pairs after every normal pair
 
 interface DuckState {
   center: NPoint;      // smoothed
@@ -300,9 +302,15 @@ export class ColorTracker {
         const ref = st ? st.center : d.center;
         // gate widens the longer the duck has been missing (it may have been carried away)
         const gate = Math.min(0.45, 0.2 + 0.05 * (st?.missing ?? 0));
+        // A duck gone for a while (taken out of view) may come back anywhere.
+        // Search the whole frame, but only accept blobs of a similar size, and
+        // only after every visible duck has picked its blob (the penalty).
+        const lost = (st?.missing ?? 0) >= LOST_FRAMES;
+        const refArea = st ? st.restArea : d.baseArea;
         blobs.forEach((b, bi) => {
           const dist = Math.hypot(b.center.x - ref.x, b.center.y - ref.y);
           if (dist <= gate) pairs.push({ d, bi, dist });
+          else if (lost && b.area > refArea * 0.25 && b.area < refArea * 4) pairs.push({ d, bi, dist: dist + LOST_PENALTY });
         });
       }
       pairs.sort((a, b) => a.dist - b.dist);
@@ -330,6 +338,15 @@ export class ColorTracker {
 
         const wasMissing = st.missing;
         st.missing = 0;
+        if (st.seen && wasMissing >= LOST_FRAMES) {
+          // Re-found after leaving the view: adopt the new spot as rest, quietly.
+          // Bringing an object back is not a poke, so don't fire.
+          st.center = { ...blob.center }; st.rest = { ...blob.center };
+          st.area = blob.area; st.restArea = blob.area; st.armed = true;
+          d.center = { ...blob.center }; d.box = blob.box;
+          stats.push({ id: d.id, motion: 0, areaRatio: 1, threshold: moveThr });
+          continue;
+        }
         const prevX = st.center.x, prevY = st.center.y;
         if (!st.seen || wasMissing >= MISSING_FRAMES) {
           // (re)acquired: take the blob position directly, no smoothing lag

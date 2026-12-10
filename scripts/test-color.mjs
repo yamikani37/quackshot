@@ -58,6 +58,20 @@ for (let i = 0; i < 5; i++) step([[60, 120, 12], [260, 120, 14]]);
 step([[60, 120, 12], [160, 120, 10], [260, 120, 14]]);
 ok(fired.length === 1 && fired[0].duckId === 1, 'lift (disappear/reappear) triggers once');
 
+// Leave the view for ~2 s, come back far away (beyond the near gate): re-found
+// quietly, then a nudge at the new spot fires as normal.
+for (let i = 0; i < 12; i++) step([[60, 120, 12], [160, 120, 10], [260, 120, 14]]);
+fired = [];
+for (let i = 0; i < 30; i++) step([[60, 120, 12], [260, 120, 14]]);
+for (let i = 0; i < 6; i++) step([[60, 120, 12], [160, 215, 10], [260, 120, 14]]);
+const d1 = tk.ducks.find((d) => d.id === 1);
+ok(Math.abs(d1.center.y - 215 / H) < 0.03, 'lost duck re-found at its new spot (y=' + (d1.center.y * H).toFixed(0) + ')');
+ok(fired.length === 0, 'coming back into view does not fire (' + fired.length + ')');
+ok(tk.ducks.find((d) => d.id === 0).center.x < 0.25 && tk.ducks.find((d) => d.id === 2).center.x > 0.75, 'other ducks keep their own blobs');
+for (let i = 1; i <= 6; i++) step([[60, 120, 12], [160 + i * 4, 215, 10], [260, 120, 14]]);
+for (let i = 0; i < 6; i++) step([[60, 120, 12], [184, 215, 10], [260, 120, 14]]);
+ok(fired.length === 1 && fired[0].duckId === 1, 'nudge after return fires once (' + fired.length + ')');
+
 // Benchmark
 const fr = frame([[60, 120, 12], [160, 120, 10], [260, 120, 14], [100, 40, 9]]);
 for (let i = 0; i < 50; i++) findBlobs(fr, yellow, tol);

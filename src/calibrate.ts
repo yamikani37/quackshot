@@ -121,8 +121,15 @@ export function mountCalibration(
       lastTrack = now;
       const frame = camera.grabFrame();
       if (frame) for (const d of ducks) {
-        const b = nearest(deps.findBlobs(frame, d.color, tolerance), d.center);
-        if (b && dist(b.center, d.center) < 0.2) { d.center = b.center; d.box = b.box; }
+        const blobs = deps.findBlobs(frame, d.color, tolerance);
+        // Follow the object nearby; if it's gone from there (taken out of view
+        // and brought back), accept the nearest blob of a similar size anywhere.
+        const near = nearest(blobs, d.center);
+        const b = near && dist(near.center, d.center) < 0.2
+          ? near
+          : nearest(blobs.filter((x) => x.area > d.baseArea * 0.25 && x.area < d.baseArea * 4
+              && !ducks.some((o) => o !== d && dist(o.center, x.center) < 0.05)), d.center);
+        if (b) { d.center = b.center; d.box = b.box; }
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
