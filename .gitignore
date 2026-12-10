@@ -1,0 +1,41 @@
+# Local-only briefs and agent notes — this repo is public
+CLAUDE.md
+CLAUDE*.md
+.claude/
+AGENTS.md
+notes/
+reference/
+briefs/
+*.local.md
+
+# Secrets
+.env
+.env.*
+.dev.vars*
+*.pem
+*.key
+client_secret*.json
+
+# Build / tooling
+node_modules/
+dist/
+.wrangler/
+.vite/
+coverage/
+*.log
+*.tsbuildinfo
+
+# Large self-hosted MediaPipe files (fetched by scripts/fetch-mediapipe.mjs)
+public/mediapipe/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Raw recordings for reels
+recordings/
+*.mp4
+*.mov

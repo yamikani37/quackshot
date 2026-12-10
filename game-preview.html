@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Quack Duck - game preview (dev)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b1a3a; overflow: hidden; touch-action: manipulation; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    #hud { position: fixed; left: 8px; bottom: 6px; color: #f4f1e8; font: 12px/1.4 system-ui, sans-serif; opacity: .7; pointer-events: none; white-space: pre; }
+    #score { position: fixed; right: 14px; top: 8px; color: #ffd23f; font: 800 32px system-ui, sans-serif; pointer-events: none; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="score">0</div>
+  <div id="hud"></div>
+  <script type="module" src="/src/game/preview.ts"></script>
+</body>
+</html>
