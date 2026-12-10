@@ -195,14 +195,12 @@ export function mountCalibration(
         // Drop known non-ducks, unless this duck is sitting right on that spot.
         const blobs = deps.findBlobs(frame, d.color, tolerance)
           .filter((b) => !nearIgnore(b.center) || dist(b.center, d.center) < IGNORE_R);
-        // Follow the object nearby; if it's gone from there (taken out of view
-        // and brought back), accept the nearest blob of a similar size anywhere.
+        // Follow the object only nearby. No jumping across the picture here: a
+        // same-coloured patch elsewhere (a painting) looks just like a lost
+        // duck, and on this screen the player can simply wiggle it again.
         const near = nearest(blobs, d.center);
-        const b = near && dist(near.center, d.center) < 0.2
-          ? near
-          : nearest(blobs.filter((x) => x.area > d.baseArea * 0.25 && x.area < d.baseArea * 4
-              && !ducks.some((o) => o !== d && dist(o.center, x.center) < 0.05)), d.center);
-        if (b) { d.center = b.center; d.box = b.box; }
+        if (near && dist(near.center, d.center) < 0.2
+          && !ducks.some((o) => o !== d && dist(o.center, near.center) < 0.05)) { d.center = near.center; d.box = near.box; }
       }
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
