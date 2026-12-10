@@ -44,6 +44,11 @@ export class Camera {
     this.video.autoplay = true;
     this.video.playsInline = true; // required for iOS Safari
     this.video.setAttribute('playsinline', '');
+    // Browsers pause a <video> whenever it's removed from the page, and screens
+    // move this element around. Without this the camera freezes on one frame.
+    this.video.addEventListener('pause', () => {
+      if (this.stream?.active) void this.video.play().catch(() => {});
+    });
   }
 
   async start(opts: { deviceId?: string; facingMode?: 'user' | 'environment' } = {}): Promise<void> {

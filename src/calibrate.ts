@@ -21,7 +21,7 @@ const nearest = (blobs: Blob[], p: NPoint): Blob | null =>
 export function mountCalibration(
   root: HTMLElement, camera: Camera, deps: Deps, existing: Calibration | null,
 ): Promise<Calibration> {
-  const tolerance = existing?.tolerance ?? DEFAULT_TOL;
+  const tolerance = { ...(existing?.tolerance ?? DEFAULT_TOL) };
   let ducks: Duck[] = existing ? existing.ducks.map((d) => ({ ...d })) : [];
 
   // ---- DOM ----
@@ -53,7 +53,7 @@ export function mountCalibration(
   const setHint = () => {
     doneBtn.disabled = ducks.length === 0;
     hint.textContent = ducks.length === 0
-      ? 'Tap "Auto-detect", or tap each duck on the picture.'
+      ? 'Tap "Auto-detect" for yellow ducks, or tap any brightly coloured object.'
       : `${ducks.length} duck${ducks.length > 1 ? 's' : ''} found. Tap a duck to add it, tap an outline to remove it.`;
   };
   setHint();
@@ -66,6 +66,16 @@ export function mountCalibration(
     const id = freeId();
     if (!frame || id < 0) return;
     const color = deps.sampleColor(frame, p);
+    // Colour tracking needs some colour: white, grey and black objects can't be
+    // told apart from the room by hue alone.
+    if (color.s < 0.18 || color.v < 0.15) {
+      hint.textContent = 'That looks white, grey or dark. Pick something brightly coloured.';
+      return;
+    }
+    // Any colourful object works: relax the saturation/brightness floors so
+    // pastel or dimly lit objects still form a blob (never below 0.15).
+    tolerance.sMin = Math.min(tolerance.sMin, Math.max(0.15, color.s * 0.55));
+    tolerance.vMin = Math.min(tolerance.vMin, Math.max(0.15, color.v * 0.5));
     const blob = nearest(deps.findBlobs(frame, color, tolerance), p);
     if (!blob) { hint.textContent = 'Could not see a solid colour there. Try the middle of the duck.'; return; }
     ducks.push({ id, color, center: blob.center, box: blob.box, baseArea: blob.area });
@@ -93,7 +103,7 @@ export function mountCalibration(
     // Biggest blobs win; number them left to right so ids read naturally.
     const picked = [...blobs].sort((a, b) => b.area - a.area).slice(0, MAX_DUCKS).sort((a, b) => a.center.x - b.center.x);
     ducks = picked.map((b, i) => ({ id: i, color, center: b.center, box: b.box, baseArea: b.area }));
-    if (!ducks.length) hint.textContent = 'No ducks found. Try better light, or tap each duck.';
+    if (!ducks.length) hint.textContent = 'No yellow ducks found. Tap your objects on the picture instead.';
     else setHint();
   });
   el.querySelector('[data-clear]')!.addEventListener('click', () => { ducks = []; setHint(); });
