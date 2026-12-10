@@ -12,7 +12,9 @@ interface Deps {
 
 const MAX_DUCKS = 8;
 const WIGGLE_MS = 2000;
-const DEFAULT_TOL: Calibration['tolerance'] = { h: 18, sMin: 0.35, vMin: 0.35 };
+// Hue window ±14°: wide enough for lighting changes across the table, narrow
+// enough that a yellow-green tennis ball doesn't also match a warm-yellow wall.
+const DEFAULT_TOL: Calibration['tolerance'] = { h: 14, sMin: 0.35, vMin: 0.35 };
 
 const dist = (a: NPoint, b: NPoint) => Math.hypot(a.x - b.x, a.y - b.y);
 const inside = (p: NPoint, b: Duck['box'], pad = 0.02) =>
@@ -63,11 +65,13 @@ export function mountCalibration(
 
   const freeId = () => { for (let i = 0; i < MAX_DUCKS; i++) if (!ducks.some((d) => d.id === i)) return i; return -1; };
 
-  // Any colourful object works: relax the saturation/brightness floors so
-  // pastel or dimly lit objects still form a blob (never below 0.15).
+  // Any colourful object works: relax the saturation/brightness floors just
+  // enough for this object's shadowed side (65% of its saturation, 55% of its
+  // brightness). Relaxing further makes dull backgrounds of a similar hue
+  // turn into solid blobs. Never below 0.2.
   function relaxFor(color: HSV) {
-    tolerance.sMin = Math.min(tolerance.sMin, Math.max(0.15, color.s * 0.55));
-    tolerance.vMin = Math.min(tolerance.vMin, Math.max(0.15, color.v * 0.5));
+    tolerance.sMin = Math.min(tolerance.sMin, Math.max(0.2, color.s * 0.65));
+    tolerance.vMin = Math.min(tolerance.vMin, Math.max(0.2, color.v * 0.55));
   }
 
   // ---- Actions ----
@@ -145,7 +149,7 @@ export function mountCalibration(
     if (!ducks.length) hint.textContent = 'No yellow ducks found. Tap your objects on the picture instead.';
     else setHint();
   });
-  el.querySelector('[data-clear]')!.addEventListener('click', () => { ducks = []; setHint(); });
+  el.querySelector('[data-clear]')!.addEventListener('click', () => { ducks = []; Object.assign(tolerance, DEFAULT_TOL); setHint(); });
 
   // ---- Live outline loop (blob search throttled to ~10 Hz) ----
   let raf = 0;

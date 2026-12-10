@@ -80,7 +80,7 @@ html, body {
 .qd-slider input { width: 100%; min-height: 32px; accent-color: var(--duck); }
 
 /* ---- Debug overlay ---- */
-.qd-debug { position: fixed; z-index: 20; left: max(8px, env(safe-area-inset-left)); bottom: 40px; width: 260px; padding: 8px;
+.qd-debug { position: fixed; z-index: 20; left: max(8px, env(safe-area-inset-left)); bottom: 40px; width: min(260px, 40vw); padding: 8px;
   background: rgba(0,0,0,.8); border-radius: 12px; font: 12px/1.4 ui-monospace, monospace; }
 .qd-debug-cv { width: 100%; border-radius: 6px; display: block; }
 .qd-debug-text { margin: 4px 0; }
