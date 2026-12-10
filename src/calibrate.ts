@@ -63,6 +63,24 @@ export function mountCalibration(
   };
   setHint();
 
+  // Same-coloured things that aren't ducks (a yellow painting): outlines must
+  // never jump onto them, and the tracker gets the list at Done.
+  let ignore: NPoint[] = [];
+  const IGNORE_R = 0.035;
+  const nearIgnore = (p: NPoint) => ignore.some((q) => Math.abs(q.x - p.x) < IGNORE_R && Math.abs(q.y - p.y) < IGNORE_R);
+  function snapshotIgnore() {
+    const frame = camera.grabFrame();
+    if (!frame || !ducks.length) { ignore = []; return; }
+    const pts: NPoint[] = [];
+    for (const d of ducks) {
+      for (const b of deps.findBlobs(frame, d.color, tolerance)) {
+        if (ducks.some((o) => inside(b.center, o.box, 0.03))) continue;
+        if (!pts.some((q) => Math.abs(q.x - b.center.x) < IGNORE_R && Math.abs(q.y - b.center.y) < IGNORE_R)) pts.push(b.center);
+      }
+    }
+    ignore = pts;
+  }
+
   const freeId = () => { for (let i = 0; i < MAX_DUCKS; i++) if (!ducks.some((d) => d.id === i)) return i; return -1; };
 
   // Any colourful object works: relax the saturation/brightness floors just
@@ -90,6 +108,7 @@ export function mountCalibration(
     const blob = nearest(deps.findBlobs(frame, color, tolerance), p);
     if (!blob) { hint.textContent = 'That doesn\'t look like one object. Tap the middle of a ball, duck or toy.'; return; }
     ducks.push({ id, color, center: blob.center, box: blob.box, baseArea: blob.area });
+    snapshotIgnore();
     setHint();
   }
 
@@ -128,6 +147,7 @@ export function mountCalibration(
     }
     relaxFor(r.color);
     ducks.push({ id, color: r.color, center: r.blob.center, box: r.blob.box, baseArea: r.blob.area });
+    snapshotIgnore();
     setHint();
     hint.textContent = `Got it: duck ${id + 1}! Wiggle the next one, or press Done.`;
   }
@@ -146,10 +166,11 @@ export function mountCalibration(
     // Biggest blobs win; number them left to right so ids read naturally.
     const picked = [...blobs].sort((a, b) => b.area - a.area).slice(0, MAX_DUCKS).sort((a, b) => a.center.x - b.center.x);
     ducks = picked.map((b, i) => ({ id: i, color, center: b.center, box: b.box, baseArea: b.area }));
+    snapshotIgnore();
     if (!ducks.length) hint.textContent = 'No yellow ducks found. Tap your objects on the picture instead.';
     else setHint();
   });
-  el.querySelector('[data-clear]')!.addEventListener('click', () => { ducks = []; Object.assign(tolerance, DEFAULT_TOL); setHint(); });
+  el.querySelector('[data-clear]')!.addEventListener('click', () => { ducks = []; ignore = []; Object.assign(tolerance, DEFAULT_TOL); setHint(); });
 
   // ---- Live outline loop (blob search throttled to ~10 Hz) ----
   let raf = 0;
@@ -171,7 +192,9 @@ export function mountCalibration(
       lastTrack = now;
       const frame = camera.grabFrame();
       if (frame) for (const d of ducks) {
-        const blobs = deps.findBlobs(frame, d.color, tolerance);
+        // Drop known non-ducks, unless this duck is sitting right on that spot.
+        const blobs = deps.findBlobs(frame, d.color, tolerance)
+          .filter((b) => !nearIgnore(b.center) || dist(b.center, d.center) < IGNORE_R);
         // Follow the object nearby; if it's gone from there (taken out of view
         // and brought back), accept the nearest blob of a similar size anywhere.
         const near = nearest(blobs, d.center);
@@ -216,10 +239,12 @@ export function mountCalibration(
     doneBtn.addEventListener('click', () => {
       if (!ducks.length) return;
       cancelAnimationFrame(raf);
+      snapshotIgnore();
       const calib: Calibration = {
         deviceKey: camera.deviceKey,
         ducks: [...ducks].sort((a, b) => a.id - b.id),
         tolerance,
+        ignore,
       };
       saveCalibration(calib);
       video.remove(); // camera keeps running; only the DOM goes

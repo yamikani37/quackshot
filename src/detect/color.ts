@@ -249,6 +249,15 @@ const REST_SETTLE = 0.2;         // ...and fast once a fired duck holds still
 const MISSING_FRAMES = 2;        // frames absent before a return counts as "lifted"
 const LOST_FRAMES = 12;          // ~0.5 s absent: the object left the view; search the whole frame
 const LOST_PENALTY = 10;         // sorts lost-duck pairs after every normal pair
+// Distractors: same-coloured blobs that are not ducks and don't move (a yellow
+// painting breaks into duck-sized patches). Once confirmed, a duck may only be
+// matched to one if the duck is already sitting right on it.
+const DISTRACT_R = 0.035;        // same spot = within 3.5% of the frame
+const DISTRACT_CONFIRM = 36;     // ~1.5 s unclaimed and still -> distractor (> LOST_FRAMES)
+const DISTRACT_EXPIRE_MS = 10000;
+const DISTRACT_MAX = 40;
+
+interface Distractor { x: number; y: number; hits: number; lastSeen: number }
 
 interface DuckState {
   center: NPoint;      // smoothed
@@ -271,7 +280,33 @@ export class ColorTracker {
   private fps = 0;
 
   private cal: Calibration;
-  constructor(cal: Calibration) { this.cal = cal; }
+  private distractors: Distractor[] = [];
+  constructor(cal: Calibration) {
+    this.cal = cal;
+    // Seed from calibration: those are known non-ducks from the start.
+    // lastSeen -1 = never expire until we've actually seen it again once.
+    for (const p of cal.ignore ?? []) this.distractors.push({ x: p.x, y: p.y, hits: DISTRACT_CONFIRM, lastSeen: -1 });
+  }
+
+  /** Is this blob a confirmed stationary non-duck? */
+  private isDistractor(b: Blob): boolean {
+    for (const q of this.distractors) {
+      if (q.hits >= DISTRACT_CONFIRM && Math.abs(q.x - b.center.x) < DISTRACT_R && Math.abs(q.y - b.center.y) < DISTRACT_R) return true;
+    }
+    return false;
+  }
+
+  /** Learn from blobs no duck claimed this frame: still ones become distractors. */
+  private learnDistractors(unclaimed: Blob[], t: number): void {
+    for (const b of unclaimed) {
+      const q = this.distractors.find((q) => Math.abs(q.x - b.center.x) < DISTRACT_R && Math.abs(q.y - b.center.y) < DISTRACT_R);
+      if (q) { q.hits++; q.lastSeen = t; q.x += (b.center.x - q.x) * 0.2; q.y += (b.center.y - q.y) * 0.2; }
+      else if (this.distractors.length < DISTRACT_MAX) this.distractors.push({ x: b.center.x, y: b.center.y, hits: 1, lastSeen: t });
+    }
+    // Unconfirmed candidates must keep showing up; confirmed ones fade after 10 s unseen.
+    this.distractors = this.distractors.filter((q) => q.lastSeen < 0
+      || (q.hits >= DISTRACT_CONFIRM ? t - q.lastSeen < DISTRACT_EXPIRE_MS : t - q.lastSeen < 400));
+  }
 
   get ducks(): Duck[] { return this.cal.ducks; }
 
@@ -328,6 +363,8 @@ export class ColorTracker {
         const refArea = st ? st.restArea : d.baseArea;
         blobs.forEach((b, bi) => {
           const dist = Math.hypot(b.center.x - ref.x, b.center.y - ref.y);
+          // Never jump onto a known non-duck; only stay on it if already there.
+          if (dist > DISTRACT_R && this.isDistractor(b)) return;
           if (dist <= gate) pairs.push({ d, bi, dist });
           else if (lost && b.area > refArea * 0.25 && b.area < refArea * 4) pairs.push({ d, bi, dist: dist + LOST_PENALTY });
         });
@@ -338,6 +375,7 @@ export class ColorTracker {
         if (usedB.has(p.bi) || matched.has(p.d.id)) continue;
         usedB.add(p.bi); matched.set(p.d.id, blobs[p.bi]);
       }
+      this.learnDistractors(blobs.filter((_, bi) => !usedB.has(bi)), t);
 
       for (const d of g.ducks) {
         let st = this.state.get(d.id);

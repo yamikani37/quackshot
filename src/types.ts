@@ -27,6 +27,9 @@ export interface Calibration {
   ducks: Duck[];
   /** Hue tolerance in degrees and min s/v used for blobs. */
   tolerance: { h: number; sMin: number; vMin: number };
+  /** Centres of same-coloured things that are NOT ducks (a yellow painting,
+   *  a cushion) seen at calibration. Ducks are never allowed to jump onto them. */
+  ignore?: NPoint[];
 }
 
 export type TriggerKind = 'move' | 'squeeze' | 'touch' | 'squeak' | 'key';
